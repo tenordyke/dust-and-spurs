@@ -1,6 +1,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+const notice = require('../lib/christmas-notice');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const toml = fs.readFileSync(path.join(__dirname, '..', 'netlify.toml'), 'utf8');
@@ -101,6 +103,154 @@ assert.ok(html.includes('To give your Dust &amp; Spurs order the best chance of 
 assert.ok(html.includes('<span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints'));
 assert.ok(html.includes('<span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book'));
 assert.ok(html.includes('<span>December 14</span> Fine Art Posters, Hanging Posters'));
+assert.ok(html.includes('<li data-deadline="2026-12-01"><span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints</li>'));
+assert.ok(html.includes('<li data-deadline="2026-12-12"><span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book</li>'));
+assert.ok(html.includes('<li data-deadline="2026-12-14"><span>December 14</span> Fine Art Posters, Hanging Posters</li>'));
+assert.ok(html.includes('.cutoff li[hidden]{display:none;}'));
+assert.ok(html.includes('deadlineCurrent('));
+assert.ok(html.includes('anyDeadlineRemains('));
+
+function cutoffScript(source) {
+  const start = source.indexOf("const cutoffBanner=document.getElementById('cutoffBanner');");
+  const end = source.indexOf("document.getElementById('cutoffToggle').addEventListener");
+  assert.ok(start > 0);
+  assert.ok(end > start);
+  return source.slice(start, end);
+}
+
+function deadlineItem(deadline) {
+  return {
+    hidden: false,
+    attributes: { 'data-deadline': deadline },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+    },
+  };
+}
+
+function runCutoff(iso, route, options) {
+  const items = [
+    deadlineItem('2026-12-01'),
+    deadlineItem('2026-12-12'),
+    deadlineItem('2026-12-14'),
+  ];
+  const banner = {
+    hidden: false,
+    attributes: options && options.manuallyHidden ? { hidden: '' } : {},
+    hasAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, name);
+    },
+    querySelectorAll(selector) {
+      assert.strictEqual(selector, 'li[data-deadline]');
+      return this.items;
+    },
+    items: items,
+  };
+  const bar = { hidden: true };
+  const toggle = {
+    textContent: 'Show dates',
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+  };
+  const slot = function () {
+    return { children: [], appendChild(child) { this.children.push(child); return child; } };
+  };
+  const slots = {
+    cutoffBanner: banner,
+    cutoffBar: bar,
+    cutoffToggle: toggle,
+    cutoffHomeSlot: slot(),
+    cutoffGiftsSlot: slot(),
+    cutoffDock: slot(),
+  };
+  const fixed = new Date(iso).getTime();
+  function Clock() {
+    if (arguments.length === 0) return new Date(fixed);
+    return new Date(...arguments);
+  }
+  Clock.now = function () { return fixed; };
+  Clock.parse = Date.parse;
+  Clock.UTC = Date.UTC;
+  const context = {
+    document: { getElementById(id) { return slots[id] || null; } },
+    Date: Clock,
+    christmasNoticeVisible: notice.christmasNoticeVisible,
+    deadlineCurrent: notice.deadlineCurrent,
+    anyDeadlineRemains: notice.anyDeadlineRemains,
+  };
+  vm.runInNewContext(cutoffScript(html) + '\nthis.syncCutoff = syncCutoff;\n', context);
+  context.syncCutoff(route);
+  return { items: items, banner: banner, bar: bar, toggle: toggle };
+}
+
+const dec1Evening = runCutoff('2026-12-02T05:59:00.000Z', 'home');
+assert.strictEqual(dec1Evening.items[0].hidden, false);
+assert.strictEqual(dec1Evening.items[1].hidden, false);
+assert.strictEqual(dec1Evening.items[2].hidden, false);
+assert.strictEqual(dec1Evening.banner.hidden, false);
+assert.strictEqual(dec1Evening.bar.hidden, true);
+
+const dec2Morning = runCutoff('2026-12-02T06:00:00.000Z', 'home');
+assert.strictEqual(dec2Morning.items[0].hidden, true);
+assert.strictEqual(dec2Morning.items[1].hidden, false);
+assert.strictEqual(dec2Morning.items[2].hidden, false);
+assert.strictEqual(dec2Morning.banner.hidden, false);
+
+const dec7Home = runCutoff('2026-12-07T18:00:00.000Z', 'home');
+assert.strictEqual(dec7Home.items[0].hidden, true);
+assert.strictEqual(dec7Home.items[1].hidden, false);
+assert.strictEqual(dec7Home.items[2].hidden, false);
+assert.strictEqual(dec7Home.banner.hidden, false);
+assert.strictEqual(dec7Home.bar.hidden, true);
+
+const dec7Gifts = runCutoff('2026-12-07T18:00:00.000Z', 'gifts');
+assert.strictEqual(dec7Gifts.items[0].hidden, true);
+assert.strictEqual(dec7Gifts.banner.hidden, false);
+assert.strictEqual(dec7Gifts.bar.hidden, true);
+
+const dec7Other = runCutoff('2026-12-07T18:00:00.000Z', 'collections');
+assert.strictEqual(dec7Other.items[0].hidden, true);
+assert.strictEqual(dec7Other.items[1].hidden, false);
+assert.strictEqual(dec7Other.banner.hidden, true);
+assert.strictEqual(dec7Other.bar.hidden, false);
+assert.strictEqual(dec7Other.toggle.textContent, 'Show dates');
+
+const dec12Evening = runCutoff('2026-12-13T05:59:00.000Z', 'home');
+assert.strictEqual(dec12Evening.items[0].hidden, true);
+assert.strictEqual(dec12Evening.items[1].hidden, false);
+assert.strictEqual(dec12Evening.items[2].hidden, false);
+assert.strictEqual(dec12Evening.banner.hidden, false);
+
+const dec13Morning = runCutoff('2026-12-13T06:00:00.000Z', 'home');
+assert.strictEqual(dec13Morning.items[0].hidden, true);
+assert.strictEqual(dec13Morning.items[1].hidden, true);
+assert.strictEqual(dec13Morning.items[2].hidden, false);
+assert.strictEqual(dec13Morning.banner.hidden, false);
+
+const dec14Evening = runCutoff('2026-12-15T05:59:00.000Z', 'home');
+assert.strictEqual(dec14Evening.items[2].hidden, false);
+assert.strictEqual(dec14Evening.banner.hidden, false);
+assert.strictEqual(dec14Evening.bar.hidden, true);
+
+const dec15Morning = runCutoff('2026-12-15T06:00:00.000Z', 'collections');
+assert.strictEqual(dec15Morning.items[0].hidden, true);
+assert.strictEqual(dec15Morning.items[1].hidden, true);
+assert.strictEqual(dec15Morning.items[2].hidden, true);
+assert.strictEqual(dec15Morning.banner.hidden, true);
+assert.strictEqual(dec15Morning.bar.hidden, true);
+
+const christmasDay = runCutoff('2026-12-25T18:00:00.000Z', 'home');
+assert.strictEqual(christmasDay.banner.hidden, true);
+assert.strictEqual(christmasDay.bar.hidden, true);
+
+const thankYou = runCutoff('2026-12-07T18:00:00.000Z', 'thank-you');
+assert.strictEqual(thankYou.banner.hidden, true);
+assert.strictEqual(thankYou.bar.hidden, true);
+
+const held = runCutoff('2026-12-07T18:00:00.000Z', 'home', { manuallyHidden: true });
+assert.strictEqual(held.banner.hidden, true);
+assert.strictEqual(held.bar.hidden, true);
+
 assert.ok(html.includes('These deadlines apply to orders shipped within Canada using standard shipping. Delivery times are estimates and may vary depending on location, production requirements, and holiday shipping conditions. Christmas delivery cannot be guaranteed.'));
 assert.ok(html.includes('.cutoff[hidden]{display:none;}'));
 assert.ok(html.includes('id="saleBanner" hidden'));

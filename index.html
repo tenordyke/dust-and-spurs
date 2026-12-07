@@ -415,6 +415,7 @@
   .cutoff li span{font-family:'Space Mono',monospace;font-size:.74rem;letter-spacing:.02em;color:var(--dust);white-space:nowrap;}
   .cutoff .cutoff-note{margin-top:16px;font-size:.82rem;line-height:1.55;color:var(--dust);max-width:68ch;}
   .cutoff[hidden]{display:none;}
+  .cutoff li[hidden]{display:none;}
   @media(max-width:560px){.cutoff li{grid-template-columns:1fr;gap:2px;}}
   .cutoff-slim{background:var(--sage-deep);color:var(--bone);}
   .cutoff-slim .wrap{display:flex;align-items:center;justify-content:center;gap:12px 16px;min-height:48px;padding:8px 0;}
@@ -507,7 +508,7 @@
   </div>
 </div></header>
 
-<!-- Christmas 2026 ordering notice. Add hidden to #cutoffBanner to hide it by hand. It also hides on its own after December 25, 2026 (America/Regina). -->
+<!-- Christmas 2026 ordering notice. Add hidden to #cutoffBanner to hide it by hand. Past order-by dates are hidden. The box hides once every listed date has passed, and after December 25, 2026 (America/Regina). -->
 <div id="cutoffHomeSlot">
 <div class="cutoff" id="cutoffBanner">
   <div class="wrap">
@@ -515,9 +516,9 @@
     <p class="cutoff-intro">Planning to give a little piece of the West this Christmas?</p>
     <p>To give your Dust &amp; Spurs order the best chance of arriving in time for Christmas, please place your order by the following dates:</p>
     <ul>
-      <li><span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints</li>
-      <li><span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book</li>
-      <li><span>December 14</span> Fine Art Posters, Hanging Posters</li>
+      <li data-deadline="2026-12-01"><span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints</li>
+      <li data-deadline="2026-12-12"><span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book</li>
+      <li data-deadline="2026-12-14"><span>December 14</span> Fine Art Posters, Hanging Posters</li>
     </ul>
     <p class="cutoff-note">These deadlines apply to orders shipped within Canada using standard shipping. Delivery times are estimates and may vary depending on location, production requirements, and holiday shipping conditions. Christmas delivery cannot be guaranteed.</p>
   </div>
@@ -1471,7 +1472,13 @@ let cutoffOpen=false;
 function syncCutoff(route){
   const bar=document.getElementById('cutoffBar');
   const toggle=document.getElementById('cutoffToggle');
-  const show=!cutoffManuallyHidden && christmasNoticeVisible(new Date());
+  const now=new Date();
+  const items=[...cutoffBanner.querySelectorAll('li[data-deadline]')];
+  items.forEach(function(item){
+    item.hidden=!deadlineCurrent(item.getAttribute('data-deadline'), now);
+  });
+  const deadlines=items.map(function(item){return item.getAttribute('data-deadline');});
+  const show=!cutoffManuallyHidden && christmasNoticeVisible(new Date()) && anyDeadlineRemains(deadlines, now);
   if(!show || route==='thank-you'){
     bar.hidden=true;
     cutoffBanner.hidden=true;
