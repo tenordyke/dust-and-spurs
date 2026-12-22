@@ -12,7 +12,18 @@ assert.ok(html.includes('img/prints/where-they-gather.jpg'));
 assert.ok(html.includes('srcset="${base}-400.webp'));
 assert.ok(html.includes('width="${p.w}"'));
 assert.ok(html.includes('height="${p.h}"'));
-assert.ok(html.includes('Fine art photograph by Alix Apperley.'));
+assert.ok(html.includes('const alt=String(p.alt||p.title||\'\')'));
+assert.strictEqual(html.includes('Fine art photograph by Alix Apperley.'), false);
+assert.ok(html.includes('<title>Dust &amp; Spurs Western Photography | Fine Art Equine Prints</title>'));
+assert.ok(html.includes('Fine art equine and western prints by Alix Apperley of Dust &amp; Spurs Western Photography, from Saskatchewan.'));
+assert.ok(html.includes('application/ld+json'));
+assert.strictEqual(html.includes('An unframed fine art print of a horse"'), false);
+assert.strictEqual(html.includes('Two framed fine art prints of a horse"'), false);
+assert.strictEqual(html.includes('A gallery-wrapped canvas of a horse"'), false);
+assert.ok(html.includes('An unframed fine art print of a close black-and-white horse eye and forelock, lying flat on a light surface.'));
+assert.ok(html.includes('Two framed fine art prints of a close black-and-white horse eye: a matte black frame and a walnut frame, both with wide off-white mats.'));
+assert.ok(html.includes('A gallery-wrapped canvas of a close black-and-white horse eye, with the photograph continuing around the edges.'));
+assert.strictEqual(html.includes('alt=""'), false);
 assert.ok(html.includes('loading="${load}"'));
 assert.ok(toml.includes('/img/*'));
 assert.ok(toml.includes('max-age=31536000'));
@@ -78,13 +89,13 @@ assert.ok(html.includes("navigate(routeFromHash(), 'replace')"));
 assert.ok(html.includes("navigate(routeFromHash(), 'none')"));
 assert.ok(html.includes("'gifts'"));
 
-assert.ok(html.includes('id="cutoffBanner"'));
-assert.strictEqual(html.includes('id="cutoffBanner" hidden'), false);
-assert.ok(html.includes('id="cutoffBar"'));
-assert.ok(html.includes('Christmas order-by dates'));
-assert.ok(html.includes('>Show dates</button>'));
+assert.strictEqual(html.includes('id="cutoffBanner"'), false);
+assert.strictEqual(html.includes('id="cutoffBar"'), false);
+assert.strictEqual(html.includes('Christmas 2026 Ordering Deadlines'), false);
+assert.strictEqual(html.includes('Christmas order-by dates'), false);
+assert.ok(html.includes('src="/lib/christmas-notice.js"'));
 assert.ok(html.includes("route==='thank-you'"));
-assert.ok(html.includes('christmasNoticeVisible(new Date())'));
+assert.ok(html.includes('if(!cutoffBanner){'));
 assert.ok(html.includes('America/Regina'));
 assert.ok(html.includes("quoteProvinces:['Quebec','Yukon','Northwest Territories','Nunavut']"));
 assert.ok(html.includes('Nunavut, and the United States'));
@@ -97,161 +108,35 @@ assert.ok(html.includes('Apartment, suite, or unit'));
 assert.ok(html.includes('Your selection is still in the cart.'));
 assert.strictEqual(html.includes('cart=[];renderCart();\n  showView(\'done\')'), false);
 assert.strictEqual(html.includes('TODO-confirm: Holiday shipping cutoff.'), false);
-assert.ok(html.includes('Christmas 2026 Ordering Deadlines'));
-assert.ok(html.includes('Planning to give a little piece of the West this Christmas?'));
-assert.ok(html.includes('To give your Dust &amp; Spurs order the best chance of arriving in time for Christmas, please place your order by the following dates:'));
-assert.ok(html.includes('<span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints'));
-assert.ok(html.includes('<span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book'));
-assert.ok(html.includes('<span>December 14</span> Fine Art Posters, Hanging Posters'));
-assert.ok(html.includes('<li data-deadline="2026-12-01"><span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints</li>'));
-assert.ok(html.includes('<li data-deadline="2026-12-12"><span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book</li>'));
-assert.ok(html.includes('<li data-deadline="2026-12-14"><span>December 14</span> Fine Art Posters, Hanging Posters</li>'));
+assert.strictEqual(html.includes('Planning to give a little piece of the West this Christmas?'), false);
+assert.strictEqual(html.includes('<span>December 1</span> Fine Art Prints, Framed Fine Art Prints, Canvas Prints'), false);
+assert.strictEqual(html.includes('<span>December 12</span> Dust &amp; Spurs: Stories of the West Hardcover Photography Book'), false);
+assert.strictEqual(html.includes('<span>December 14</span> Fine Art Posters, Hanging Posters'), false);
 assert.ok(html.includes('.cutoff li[hidden]{display:none;}'));
 assert.ok(html.includes('deadlineCurrent('));
 assert.ok(html.includes('anyDeadlineRemains('));
 
 function cutoffScript(source) {
   const start = source.indexOf("const cutoffBanner=document.getElementById('cutoffBanner');");
-  const end = source.indexOf("document.getElementById('cutoffToggle').addEventListener");
+  const end = source.indexOf('function syncSaleBanner(route){');
   assert.ok(start > 0);
   assert.ok(end > start);
   return source.slice(start, end);
 }
 
-function deadlineItem(deadline) {
-  return {
-    hidden: false,
-    attributes: { 'data-deadline': deadline },
-    getAttribute(name) {
-      return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
-    },
-  };
-}
+const missingBannerContext = {
+  document: { getElementById() { return null; } },
+  Date: Date,
+  christmasNoticeVisible: notice.christmasNoticeVisible,
+  deadlineCurrent: notice.deadlineCurrent,
+  anyDeadlineRemains: notice.anyDeadlineRemains,
+};
+vm.runInNewContext(cutoffScript(html) + '\nthis.syncCutoff = syncCutoff;\n', missingBannerContext);
+missingBannerContext.syncCutoff('home');
+missingBannerContext.syncCutoff('gifts');
+missingBannerContext.syncCutoff('collections');
+missingBannerContext.syncCutoff('thank-you');
 
-function runCutoff(iso, route, options) {
-  const items = [
-    deadlineItem('2026-12-01'),
-    deadlineItem('2026-12-12'),
-    deadlineItem('2026-12-14'),
-  ];
-  const banner = {
-    hidden: false,
-    attributes: options && options.manuallyHidden ? { hidden: '' } : {},
-    hasAttribute(name) {
-      return Object.prototype.hasOwnProperty.call(this.attributes, name);
-    },
-    querySelectorAll(selector) {
-      assert.strictEqual(selector, 'li[data-deadline]');
-      return this.items;
-    },
-    items: items,
-  };
-  const bar = { hidden: true };
-  const toggle = {
-    textContent: 'Show dates',
-    attributes: {},
-    setAttribute(name, value) { this.attributes[name] = String(value); },
-  };
-  const slot = function () {
-    return { children: [], appendChild(child) { this.children.push(child); return child; } };
-  };
-  const slots = {
-    cutoffBanner: banner,
-    cutoffBar: bar,
-    cutoffToggle: toggle,
-    cutoffHomeSlot: slot(),
-    cutoffGiftsSlot: slot(),
-    cutoffDock: slot(),
-  };
-  const fixed = new Date(iso).getTime();
-  function Clock() {
-    if (arguments.length === 0) return new Date(fixed);
-    return new Date(...arguments);
-  }
-  Clock.now = function () { return fixed; };
-  Clock.parse = Date.parse;
-  Clock.UTC = Date.UTC;
-  const context = {
-    document: { getElementById(id) { return slots[id] || null; } },
-    Date: Clock,
-    christmasNoticeVisible: notice.christmasNoticeVisible,
-    deadlineCurrent: notice.deadlineCurrent,
-    anyDeadlineRemains: notice.anyDeadlineRemains,
-  };
-  vm.runInNewContext(cutoffScript(html) + '\nthis.syncCutoff = syncCutoff;\n', context);
-  context.syncCutoff(route);
-  return { items: items, banner: banner, bar: bar, toggle: toggle };
-}
-
-const dec1Evening = runCutoff('2026-12-02T05:59:00.000Z', 'home');
-assert.strictEqual(dec1Evening.items[0].hidden, false);
-assert.strictEqual(dec1Evening.items[1].hidden, false);
-assert.strictEqual(dec1Evening.items[2].hidden, false);
-assert.strictEqual(dec1Evening.banner.hidden, false);
-assert.strictEqual(dec1Evening.bar.hidden, true);
-
-const dec2Morning = runCutoff('2026-12-02T06:00:00.000Z', 'home');
-assert.strictEqual(dec2Morning.items[0].hidden, true);
-assert.strictEqual(dec2Morning.items[1].hidden, false);
-assert.strictEqual(dec2Morning.items[2].hidden, false);
-assert.strictEqual(dec2Morning.banner.hidden, false);
-
-const dec7Home = runCutoff('2026-12-07T18:00:00.000Z', 'home');
-assert.strictEqual(dec7Home.items[0].hidden, true);
-assert.strictEqual(dec7Home.items[1].hidden, false);
-assert.strictEqual(dec7Home.items[2].hidden, false);
-assert.strictEqual(dec7Home.banner.hidden, false);
-assert.strictEqual(dec7Home.bar.hidden, true);
-
-const dec7Gifts = runCutoff('2026-12-07T18:00:00.000Z', 'gifts');
-assert.strictEqual(dec7Gifts.items[0].hidden, true);
-assert.strictEqual(dec7Gifts.banner.hidden, false);
-assert.strictEqual(dec7Gifts.bar.hidden, true);
-
-const dec7Other = runCutoff('2026-12-07T18:00:00.000Z', 'collections');
-assert.strictEqual(dec7Other.items[0].hidden, true);
-assert.strictEqual(dec7Other.items[1].hidden, false);
-assert.strictEqual(dec7Other.banner.hidden, true);
-assert.strictEqual(dec7Other.bar.hidden, false);
-assert.strictEqual(dec7Other.toggle.textContent, 'Show dates');
-
-const dec12Evening = runCutoff('2026-12-13T05:59:00.000Z', 'home');
-assert.strictEqual(dec12Evening.items[0].hidden, true);
-assert.strictEqual(dec12Evening.items[1].hidden, false);
-assert.strictEqual(dec12Evening.items[2].hidden, false);
-assert.strictEqual(dec12Evening.banner.hidden, false);
-
-const dec13Morning = runCutoff('2026-12-13T06:00:00.000Z', 'home');
-assert.strictEqual(dec13Morning.items[0].hidden, true);
-assert.strictEqual(dec13Morning.items[1].hidden, true);
-assert.strictEqual(dec13Morning.items[2].hidden, false);
-assert.strictEqual(dec13Morning.banner.hidden, false);
-
-const dec14Evening = runCutoff('2026-12-15T05:59:00.000Z', 'home');
-assert.strictEqual(dec14Evening.items[2].hidden, false);
-assert.strictEqual(dec14Evening.banner.hidden, false);
-assert.strictEqual(dec14Evening.bar.hidden, true);
-
-const dec15Morning = runCutoff('2026-12-15T06:00:00.000Z', 'collections');
-assert.strictEqual(dec15Morning.items[0].hidden, true);
-assert.strictEqual(dec15Morning.items[1].hidden, true);
-assert.strictEqual(dec15Morning.items[2].hidden, true);
-assert.strictEqual(dec15Morning.banner.hidden, true);
-assert.strictEqual(dec15Morning.bar.hidden, true);
-
-const christmasDay = runCutoff('2026-12-25T18:00:00.000Z', 'home');
-assert.strictEqual(christmasDay.banner.hidden, true);
-assert.strictEqual(christmasDay.bar.hidden, true);
-
-const thankYou = runCutoff('2026-12-07T18:00:00.000Z', 'thank-you');
-assert.strictEqual(thankYou.banner.hidden, true);
-assert.strictEqual(thankYou.bar.hidden, true);
-
-const held = runCutoff('2026-12-07T18:00:00.000Z', 'home', { manuallyHidden: true });
-assert.strictEqual(held.banner.hidden, true);
-assert.strictEqual(held.bar.hidden, true);
-
-assert.ok(html.includes('These deadlines apply to orders shipped within Canada using standard shipping. Delivery times are estimates and may vary depending on location, production requirements, and holiday shipping conditions. Christmas delivery cannot be guaranteed.'));
 assert.ok(html.includes('.cutoff[hidden]{display:none;}'));
 assert.ok(html.includes('id="saleBanner" hidden'));
 assert.ok(html.includes('id="saleBannerLink"'));
@@ -305,5 +190,52 @@ assert.ok(prints.includes('where-they-gather.webp'));
 assert.ok(prints.includes('where-they-gather-400.jpg'));
 assert.ok(prints.includes('where-they-gather-400.webp'));
 assert.ok(prints.length >= 96 * 4);
+
+const printsStart = html.indexOf('const PRINTS = ');
+const printsEnd = html.indexOf(';\n', printsStart);
+const catalog = JSON.parse(html.slice(printsStart + 'const PRINTS = '.length, printsEnd));
+assert.strictEqual(catalog.length, 96);
+assert.strictEqual(catalog.every((print) => typeof print.alt === 'string' && print.alt.length > 20), true);
+assert.strictEqual(new Set(catalog.map((print) => print.alt)).size, 96);
+assert.strictEqual(html.includes('A calm black-and-white equine portrait with western presence.'), false);
+const uniqueDescs = {
+  breathe: "A close black-and-white study of a horse's soft muzzle and quiet breath.",
+  centered: 'A dark horse with a small white star looks straight ahead, ears up, held in still black and white.',
+  'ears-forward': 'Two pricked ears rise above a windblown forelock in warm black and white.',
+  glimmer: "A close black-and-white frame of a pale horse's eye resting beside another in the herd.",
+  'grace-in-motion': 'A dark horse with a white blaze, caught between windblown forelock and steady gaze in black and white.',
+  grounded: 'A horse lowers its pale muzzle to straw-covered ground, unhurried and still in black and white.',
+};
+Object.keys(uniqueDescs).forEach((id) => {
+  const print = catalog.find((item) => item.id === id);
+  assert.ok(print, id);
+  assert.strictEqual(print.desc, uniqueDescs[id]);
+  assert.strictEqual(print.desc.includes('\u2014'), false);
+});
+assert.strictEqual(catalog.find((print) => print.id === 'where-they-gather').alt, 'Three chestnut and bay horses eat hay together in warm light, in colour.');
+assert.strictEqual(catalog.find((print) => print.id === 'breathe').alt, "A black and white close-up of a horse's nostril and soft muzzle.");
+
+const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+assert.ok(ldMatch);
+const ld = JSON.parse(ldMatch[1]);
+assert.strictEqual(ld['@context'], 'https://schema.org');
+assert.ok(Array.isArray(ld['@graph']));
+const types = ld['@graph'].map((node) => node['@type']).sort();
+assert.deepStrictEqual(types, ['Organization', 'Person', 'WebSite']);
+const org = ld['@graph'].find((node) => node['@type'] === 'Organization');
+assert.strictEqual(org.name, 'Dust & Spurs Western Photography');
+assert.strictEqual(org.url, 'https://dustandspurs.ca');
+assert.deepStrictEqual(org.sameAs, ['https://www.instagram.com/dustandspurswesternphotography/']);
+assert.strictEqual(org.address, undefined);
+assert.strictEqual(org.telephone, undefined);
+const person = ld['@graph'].find((node) => node['@type'] === 'Person');
+assert.strictEqual(person.name, 'Alix Apperley');
+assert.strictEqual(person.jobTitle, 'Fine Art Western and Equine Photographer');
+assert.strictEqual(person.url, 'https://dustandspurs.ca');
+const website = ld['@graph'].find((node) => node['@type'] === 'WebSite');
+assert.strictEqual(website.name, 'Dust & Spurs Western Photography');
+assert.strictEqual(website.url, 'https://dustandspurs.ca');
+assert.strictEqual(JSON.stringify(ld).includes('price'), false);
+assert.strictEqual(JSON.stringify(ld).includes('Offer'), false);
 
 console.log('site page tests passed');
